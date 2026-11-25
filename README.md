@@ -218,3 +218,9 @@ CLIProxyAPI contributors. Original notices are retained; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled dependencies.
 Codedaptive maintains the desktop, role-routing, and reserve extensions. This
 project is not affiliated with the model providers.
+
+## Gradual drain routing
+
+Our fork includes optional [gradual WRR quota draining](docs/adaptive-drain.md),
+with cross-priority drain promotion, session affinity, and separate Team/Ultra
+placement headroom to reduce cache-rebuild cascades.

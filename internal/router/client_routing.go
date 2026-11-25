@@ -78,6 +78,9 @@ func (r *Router) rankForRequest(order []*eval, now time.Time, req PickRequest) [
 
 func (r *Router) chooseForRequest(order []*eval, ranked []Ranked, exclude string, req PickRequest) (string, bool) {
 	if !r.desktop(req.Session) {
+		if r.adaptive(req.Provider) {
+			return r.chooseDrain(order, ranked, exclude, req, true)
+		}
 		return r.choose(order, ranked, exclude)
 	}
 	for _, rk := range ranked {

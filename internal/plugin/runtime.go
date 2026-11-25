@@ -6,7 +6,9 @@ package plugin
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,7 +27,7 @@ import (
 )
 
 // Version is the plugin release version.
-const Version = "1.1.0-minillm.6"
+const Version = "1.1.0-minillm.10"
 
 const (
 	rosterEvery    = 30 * time.Second
@@ -133,7 +135,7 @@ func (p *Runtime) Handle(method string, raw []byte) (out []byte) {
 		return success(registration(cfg))
 	case pluginabi.MethodPluginQuiesce:
 		p.quiesced.Store(true)
-		p.Stop()
+		p.Shutdown()
 		return success(struct{}{})
 	case pluginabi.MethodPluginShutdown:
 		p.Shutdown()
@@ -217,6 +219,7 @@ func (p *Runtime) Configure(cfg config.Config) {
 		p.started = p.now()
 		p.router = router.New(cfg, p.Now)
 		p.tel = telemetry.New(cfg.HistoryRetention)
+		p.router.SetTelemetry(p.tel)
 		p.openStoreLocked(cfg.StateDir)
 		p.server = &mgmt.Server{Router: p.router, Telemetry: p.tel, Now: p.now, Info: p.info, Refresh: p.refresh}
 	} else {
@@ -229,6 +232,15 @@ func (p *Runtime) Configure(cfg config.Config) {
 		p.server.RoleStatus = p.roles.Decisions
 	}
 	p.roles.Configure(cfg.Roles, cfg.Mode == config.ModeActive)
+	// A failed hot replacement can resume this instance. Reacquire persistence
+	// without importing old disk state over the live in-memory bindings.
+	if p.store == nil {
+		var err error
+		p.store, err = store.Open(cfg.StateDir)
+		if err != nil {
+			p.loadRes = "unavailable"
+		}
+	}
 	p.cfg = cfg
 	if p.cancel == nil {
 		p.startLocked()
@@ -300,6 +312,7 @@ func (p *Runtime) Shutdown() {
 	p.mu.Lock()
 	if p.store != nil {
 		p.store.Close()
+		p.store = nil
 	}
 	p.mu.Unlock()
 }
@@ -610,7 +623,7 @@ func toPickRequest(req pluginapi.SchedulerPickRequest) router.PickRequest {
 		out.PinnedAuthID = strings.TrimSpace(pinned)
 	}
 	for _, c := range req.Candidates {
-		out.Candidates = append(out.Candidates, router.Candidate{ID: strings.TrimSpace(c.ID), Provider: c.Provider, Priority: c.Priority, Status: c.Status})
+		out.Candidates = append(out.Candidates, router.Candidate{ID: strings.TrimSpace(c.ID), Provider: c.Provider, Priority: c.Priority, Status: c.Status, Weight: candidateWeight(c)})
 	}
 	return out
 }
@@ -642,4 +655,24 @@ func (p *Runtime) Usage(rec pluginapi.UsageRecord) {
 	p.wakePoller()
 	d := rec.Detail
 	p.tel.Usage(at, provider, rec.AuthID, rec.Failed, rec.Failure.StatusCode, d.InputTokens, d.OutputTokens, d.ReasoningTokens, d.CacheReadTokens, d.CacheCreationTokens)
+}
+
+// The host exposes credential weights as routing attributes (or legacy metadata).
+func candidateWeight(c pluginapi.SchedulerAuthCandidate) float64 {
+	raw, exists := c.Attributes["weight"]
+	if !exists {
+		if value, ok := c.Metadata["weight"]; ok {
+			b, _ := json.Marshal(value)
+			raw = strings.Trim(string(b), "\"")
+			exists = true
+		}
+	}
+	if !exists {
+		return 1
+	}
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil || value <= 0 || value > 1000000 || math.IsNaN(value) || math.IsInf(value, 0) {
+		return -1
+	}
+	return value
 }

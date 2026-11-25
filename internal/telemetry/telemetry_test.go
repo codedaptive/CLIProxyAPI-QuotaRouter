@@ -73,3 +73,37 @@ func TestPruneAndPersistence(t *testing.T) {
 		t.Fatalf("retention not applied: %+v", tot)
 	}
 }
+
+func TestBurnOverIgnoresManualRefillAndOldRate(t *testing.T) {
+	r := New(168 * time.Hour)
+	reset := t0.Add(24 * time.Hour)
+	r.Quota(t0.Add(-6*time.Hour), "A", "weekly", 10, &reset)
+	r.Quota(t0.Add(-3*time.Hour), "A", "weekly", 70, &reset)
+	r.Quota(t0.Add(-2*time.Hour), "A", "weekly", 0, &reset) // manual refill, reset unchanged
+	r.Quota(t0, "A", "weekly", 10, &reset)
+	e := r.BurnOver("A", "weekly", t0, 10, &reset, 6*time.Hour)
+	if e.Status != "ok" || e.RatePerHour != 5 {
+		t.Fatal(e)
+	}
+	e = r.BurnOver("A", "weekly", t0, 10, &reset, time.Hour)
+	if e.Status != "insufficient_data" {
+		t.Fatal(e)
+	}
+}
+
+func TestSwitchDestinationsRetainRecordedAccounts(t *testing.T) {
+	r := New(24 * time.Hour)
+	r.Decision(t0, "claude", "A", "failover")
+	r.Decision(t0, "claude", "B", "failover")
+	r.Decision(t0, "claude", "B", "rebind")
+	r.Decision(t0, "codex", "C", "failover")
+	got := r.SwitchDestinations("claude", t0, t0.Add(time.Hour), time.Hour)
+	if len(got) != 2 || got["A"][0].Failovers != 1 || got["B"][0].Failovers != 1 || got["B"][0].Rebinds != 1 {
+		t.Fatal(got)
+	}
+	restored := New(24 * time.Hour)
+	restored.Import(r.Export())
+	if len(restored.SwitchDestinations("claude", t0, t0.Add(time.Hour), time.Hour)) != 2 {
+		t.Fatal("lost retained destination history")
+	}
+}

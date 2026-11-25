@@ -53,6 +53,7 @@ const (
 
 // Ranked is one usable candidate in policy order.
 type Ranked struct {
+	Weight float64 `json:"weight,omitempty"`
 	AuthID string  `json:"auth_id"`
 	Score  float64 `json:"score"`
 	Reason string  `json:"reason"`
@@ -465,6 +466,9 @@ func (r *Router) boundCause(authID string, e *eval, model string, now time.Time)
 // rank orders rankable candidates: CPA priority, then plugin priority under
 // manual_priority, then the policy score, then remaining capacity and ID.
 func (r *Router) rank(order []*eval, now time.Time, strategy string) []Ranked {
+	if strategy == config.StrategyAdaptiveDrain && len(order) > 0 && r.drainProvider(order[0].c.Provider) {
+		return r.rankDrain(order, now)
+	}
 	type scored struct {
 		e      *eval
 		score  float64

@@ -227,8 +227,9 @@ export interface Usage {
   now: string;
   range: string;
   step: string;
-  providers: Record<Provider, { series: Point[]; totals: Counts; cache_read_share: number | null; cache_share_basis: string }>;
+  providers: Record<Provider, { series: Point[]; switch_destinations?: Record<string, {at:string; failovers:number; rebinds:number}[]>; totals: Counts; cache_read_share: number | null; cache_share_basis: string }>;
   accounts: Record<string, Counts>;
+  account_providers?: Record<string, Provider>;
   labels: Record<string, string>;
 }
 

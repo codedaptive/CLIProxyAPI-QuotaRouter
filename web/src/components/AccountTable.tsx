@@ -81,7 +81,7 @@ export function AccountTable({
                   <div className="acct">
                     <ProviderMark provider={a.provider} />
                     <div style={{ minWidth: 0 }}>
-                      <div className="acct-name" title={a.alias ? a.display : undefined}>
+                      <div className="acct-name" title={a.id}>
                         {label(a)}
                         {a.cooldown_stale && (
                           <span
@@ -100,8 +100,6 @@ export function AccountTable({
                         )}
                       </div>
                       <div className="acct-sub">
-                        {a.plan && <span>{a.plan}</span>}
-                        {a.plan && a.rank > 0 && <span>·</span>}
                         {a.rank > 0 && <span>#{a.rank} for new sessions</span>}
                         {!a.plan && !a.rank && <span>{a.provider === "claude" ? "Claude" : "Codex"}</span>}
                       </div>

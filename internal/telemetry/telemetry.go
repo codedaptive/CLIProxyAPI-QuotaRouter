@@ -6,6 +6,7 @@ package telemetry
 import (
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -251,14 +252,27 @@ type Estimate struct {
 
 // Burn estimates consumption of a window from samples in its current period.
 func (r *Recorder) Burn(authID, windowKey string, now time.Time, used float64, resetsAt *time.Time) Estimate {
+	return r.BurnOver(authID, windowKey, now, used, resetsAt, rateLookback)
+}
+
+// BurnOver estimates a rate over a configurable recent interval.
+func (r *Recorder) BurnOver(authID, windowKey string, now time.Time, used float64, resetsAt *time.Time, lookback time.Duration) Estimate {
 	r.mu.Lock()
 	var pts []Sample
 	for _, s := range r.samples[authID+"|"+windowKey] {
-		if sameWindow(s.ResetsAt, resetsAt) && now.Sub(s.At) <= rateLookback && !s.At.After(now) {
+		if sameWindow(s.ResetsAt, resetsAt) && now.Sub(s.At) <= lookback && !s.At.After(now) {
 			pts = append(pts, s)
 		}
 	}
 	r.mu.Unlock()
+	sort.SliceStable(pts, func(i, j int) bool { return pts[i].At.Before(pts[j].At) })
+	start := 0
+	for i := 1; i < len(pts); i++ {
+		if pts[i].Used < pts[i-1].Used {
+			start = i
+		}
+	}
+	pts = pts[start:]
 	e := Estimate{Status: "insufficient_data", Samples: len(pts)}
 	if len(pts) < 2 {
 		return e
@@ -419,4 +433,39 @@ func (r *Recorder) ForgetAccount(authID string) {
 			delete(r.samples, key)
 		}
 	}
+}
+
+// SwitchPoint is the recorded destination of each scheduler failover/rebind.
+type SwitchPoint struct {
+	At        time.Time `json:"at"`
+	Failovers int64     `json:"failovers"`
+	Rebinds   int64     `json:"rebinds"`
+}
+
+// SwitchDestinations includes retained history for removed accounts as well as
+// current ones; destination counts come from the existing per-account buckets.
+func (r *Recorder) SwitchDestinations(provider string, since, until time.Time, step time.Duration) map[string][]SwitchPoint {
+	prefix := provider + "|"
+	r.mu.Lock()
+	var ids []string
+	for key := range r.series {
+		if strings.HasPrefix(key, prefix) {
+			ids = append(ids, strings.TrimPrefix(key, prefix))
+		}
+	}
+	r.mu.Unlock()
+	out := map[string][]SwitchPoint{}
+	for _, id := range ids {
+		points := r.Series(prefix+id, since, until, step)
+		var series []SwitchPoint
+		var total int64
+		for _, p := range points {
+			series = append(series, SwitchPoint{p.At, p.Failovers, p.Rebinds})
+			total += p.Failovers + p.Rebinds
+		}
+		if total > 0 {
+			out[id] = series
+		}
+	}
+	return out
 }

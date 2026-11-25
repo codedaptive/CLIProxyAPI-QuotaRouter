@@ -143,14 +143,29 @@ export const outcomeLabel: Record<string, string> = {
 };
 
 export const policyLabel: Record<string, string> = {
+  adaptive_drain: "Gradual drain (WRR)",
   reset_first: "Reset-first",
   quota_pressure: "Quota pressure",
   balanced: "Balanced",
   manual_priority: "Manual priority",
 };
 
-export function label(a: { alias?: string; display: string }): string {
-  return a.alias || a.display;
+export function label(a: { alias?: string; display: string; id?: string; plan?: string }): string {
+  if (a.alias) return a.alias;
+  // The ID is the original auth filename; display may have a redacted email.
+  const name = (a.id || a.display).replace(/\.json$/i, "")
+    .replace(/^(?:claude|codex)-[a-f0-9]{8}-/i, "")
+    .replace(/-(?:pro|plus|team|free)$/i, "");
+  const email = name.match(/^([^\s@]+)@([^\s@]+)\.[a-z]{2,}$/i);
+  if (!email) return a.display;
+  const plans: Record<string, string> = {
+    ultra: "Ultra", max: "Ultra", claude_max: "Ultra",
+    team_premium: "TeamPro", team_pro: "TeamPro", premium: "TeamPro",
+    team_standard: "TeamStd", team_std: "TeamStd", standard: "TeamStd",
+    pro: "Pro", plus: "Plus", free: "Free",
+  };
+  const plan = a.plan ? (plans[a.plan.toLowerCase().replace(/[ -]/g, "_")] || a.plan) : "";
+  return `${email[1]}@${email[2]}${plan ? ` (${plan})` : ""}`;
 }
 
 /** "3h0m0s" (Go duration) → "3h". */

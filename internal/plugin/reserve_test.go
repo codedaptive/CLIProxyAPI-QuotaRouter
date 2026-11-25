@@ -44,3 +44,20 @@ func TestMaxReserveThroughSchedulerRPC(t *testing.T) {
 		t.Fatalf("disable: %+v", resp)
 	}
 }
+
+func TestCandidateWeightMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		c    pluginapi.SchedulerAuthCandidate
+		want float64
+	}{
+		{pluginapi.SchedulerAuthCandidate{}, 1},
+		{pluginapi.SchedulerAuthCandidate{Attributes: map[string]string{"weight": "3"}}, 3},
+		{pluginapi.SchedulerAuthCandidate{Metadata: map[string]any{"weight": float64(4)}}, 4},
+		{pluginapi.SchedulerAuthCandidate{Attributes: map[string]string{"weight": "0"}}, -1},
+		{pluginapi.SchedulerAuthCandidate{Attributes: map[string]string{"weight": "NaN"}}, -1},
+	} {
+		if got := candidateWeight(tc.c); got != tc.want {
+			t.Fatal(got, tc.want)
+		}
+	}
+}

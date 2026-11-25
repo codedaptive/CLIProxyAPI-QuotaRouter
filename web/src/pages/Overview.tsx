@@ -5,7 +5,7 @@ import { AccountDrawer } from "../components/AccountDrawer";
 import { AccountTable } from "../components/AccountTable";
 import { IconStar } from "../components/icons";
 import { Empty, Pill, ProviderMark, providerName, Skeleton } from "../components/ui";
-import { absolute, policyLabel, reason, relative } from "../format";
+import { absolute, label, policyLabel, reason, relative } from "../format";
 import { toast } from "../hooks";
 import type { Account, NextUp, Overview, Provider } from "../types";
 
@@ -13,13 +13,13 @@ export function matches(a: Account, provider: string, search: string) {
   if (provider !== "all" && a.provider !== provider) return false;
   const q = search.trim().toLowerCase();
   if (!q) return true;
-  return [a.alias, a.display, a.plan, a.id].some((v) => v?.toLowerCase().includes(q));
+  return [label(a), a.alias, a.display, a.plan, a.id].some((v) => v?.toLowerCase().includes(q));
 }
 
 export async function refreshAccount(a: Account, after: () => void) {
   try {
     await request("/refresh", { method: "POST", body: { auth_id: a.id } });
-    toast(`Refreshing ${a.alias || a.display}…`);
+    toast(`Refreshing ${label(a)}…`);
     setTimeout(after, 1500);
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), "critical");

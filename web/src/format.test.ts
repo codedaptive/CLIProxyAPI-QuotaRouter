@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { band, clampPct, compact, duration, goDuration, pct, reason, relative, windowName } from "./format";
+import { label, band, clampPct, compact, duration, goDuration, pct, reason, relative, windowName } from "./format";
 
 const NOW = Date.parse("2026-10-13T12:00:00Z");
 
@@ -140,5 +140,22 @@ describe("compact", () => {
     expect(compact(1500)).toBe("1.5k");
     expect(compact(25_000)).toBe("25k");
     expect(compact(2_500_000)).toBe("2.5M");
+  });
+});
+
+
+describe("readable account labels", () => {
+  it("distinguishes personal and Team accounts sharing an email", () => {
+    const account = { id: "claude-7761dfdb-bob@codedaptive.com.json", display: "redacted" };
+    expect(label({ ...account, plan: "ultra" })).toBe("bob@codedaptive (Ultra)");
+    expect(label({ ...account, plan: "team_premium" })).toBe("bob@codedaptive (TeamPro)");
+  });
+  it("keeps hyphens in emails and handles Codex plan suffixes", () => {
+    expect(label({ id: "codex-a77b7c7a-survivor-0xB0B1@offaxislabs.io-pro.json", display: "redacted", plan: "pro" })).toBe("survivor-0xB0B1@offaxislabs (Pro)");
+  });
+  it("preserves explicit aliases and non-email labels without inventing a plan", () => {
+    expect(label({ alias: "My account", display: "file.json", plan: "ultra" })).toBe("My account");
+    expect(label({ id: "opaque-id", display: "Service account" })).toBe("Service account");
+    expect(label({ id: "claude-7761dfdb-bob@codedaptive.com.json", display: "redacted" })).toBe("bob@codedaptive");
   });
 });

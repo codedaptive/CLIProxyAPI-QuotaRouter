@@ -181,6 +181,9 @@ func (r *Router) simulateLocked(provider, model, strategy string, now time.Time)
 	}
 	n.Skipped = append(n.Skipped, withheld...)
 	id, fallback := r.choose(order, n.Ranked, "")
+	if strategy == config.StrategyAdaptiveDrain && r.drainProvider(provider) {
+		id, fallback = r.chooseDrain(order, n.Ranked, "", PickRequest{Provider: provider, Model: model}, false)
+	}
 	if strategy == "cli_priority_reset_first" {
 		id = ""
 		fallback = false
@@ -198,7 +201,12 @@ func (r *Router) simulateLocked(provider, model, strategy string, now time.Time)
 	case fallback:
 		n.Reason = "no fresh quota; avoiding known-unusable accounts"
 	default:
-		n.Reason = n.Ranked[0].Reason
+		for _, rk := range n.Ranked {
+			if rk.AuthID == id {
+				n.Reason = rk.Reason
+				break
+			}
+		}
 	}
 	if a := r.accounts[id]; a != nil {
 		n.Account = r.label(a)
@@ -274,6 +282,9 @@ func (r *Router) Accounts() []AccountView {
 			CooldownUntil: tp(a.CooldownUntil), CooldownStale: staleCPACooldown(a, now),
 			HostPriority: a.Priority, PluginPrio: r.cfg.AccountPriority[a.ID], Polled: !a.Snapshot.PolledAt.IsZero(), PollError: a.PollError,
 			ActiveSess: active[a.ID], Preferred: preferred[a.ID], Rank: rankOf[a.ID],
+		}
+		if plan := r.cfg.ClientRouting.AccountPlans[a.ID]; plan != "" {
+			v.Plan = plan
 		}
 		v.LastPollAt = tp(a.LastPollAt)
 		v.LastRefreshAt = tp(a.Snapshot.PolledAt)

@@ -496,3 +496,31 @@ func TestConcurrentPicksUsageAndReconfigure(t *testing.T) {
 		t.Fatalf("expected 5 bindings, got %d", len(sessions))
 	}
 }
+
+func TestHotSwapReleasesStateLockAndRollbackRetainsBindings(t *testing.T) {
+	g := newRig(t, t.TempDir())
+	g.host.set("claude", "A", "B")
+	g.fetcher.set("A", 0, time.Hour)
+	g.fetcher.set("B", 0, 2*time.Hour)
+	g.register("mode: active")
+	g.refreshQuota()
+	headers := headersFor("claude", "hot-swap")
+	if got := g.pick("claude", "m", headers, "B"); got != "B" {
+		t.Fatal(got)
+	}
+	g.call(pluginabi.MethodPluginQuiesce, map[string]any{})
+	next := newRig(t, g.dir)
+	next.register("mode: active")
+	if ok, reason := next.p.store.Writable(); !ok {
+		t.Fatalf("replacement store is read-only: %s", reason)
+	}
+	// Host rolls back if the replacement cannot register all its capabilities.
+	next.p.Shutdown()
+	g.call(pluginabi.MethodPluginReconfigure, map[string]any{"config_yaml": []byte("mode: active\nstate_dir: " + g.dir)})
+	if ok, reason := g.p.store.Writable(); !ok {
+		t.Fatalf("rollback store is read-only: %s", reason)
+	}
+	if got := g.pick("claude", "m", headers, "A", "B"); got != "B" {
+		t.Fatalf("rollback lost binding: %q", got)
+	}
+}

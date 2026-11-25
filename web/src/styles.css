@@ -322,7 +322,7 @@ table.grid { width: 100%; border-collapse: collapse; }
 .est-tag { font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-3); border: 1px dashed var(--border-strong); border-radius: 4px; padding: 0 4px; margin-left: 4px; }
 
 /* ---------- States ---------- */
-.empty { padding: 36px 16px; text-align: center; color: var(--text-2); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.empty:not(.meter) { padding: 36px 16px; text-align: center; color: var(--text-2); display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .empty strong { color: var(--text); font-weight: 600; }
 .banner { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border-radius: var(--radius); border: 1px solid; font-size: 12.5px; }
 .banner svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
@@ -421,3 +421,10 @@ table.grid { width: 100%; border-collapse: collapse; }
 .role-target-head { display:flex; align-items:center; gap:6px; margin-bottom:12px; }
 .role-target details { margin-top:12px; }
 @media(max-width:700px) { .role-fields { grid-template-columns:1fr; } }
+
+/* Embedded views share the exact plugin components without a second sidebar. */
+html[data-embedded="true"], html[data-embedded="true"] body, html[data-embedded="true"] #root { height: auto; min-height: 0; background: transparent; }
+.embedded-content { display: flex; flex-direction: column; gap: 16px; padding: 2px; min-width: 0; }
+.usage-by-account > summary { cursor: pointer; font-weight: 650; }
+.usage-by-account > summary::before { content: "▸"; }
+.usage-by-account[open] > summary::before { content: "▾"; }

@@ -328,21 +328,25 @@ func (s *Server) usage(req pluginapi.ManagementRequest) pluginapi.ManagementResp
 		totals := s.Telemetry.Totals(p, since)
 		share := cacheShare(p, totals)
 		providers[p] = map[string]any{
-			"series":            s.Telemetry.Series(p, since, now, step),
-			"totals":            totals,
-			"cache_read_share":  share,
-			"cache_share_basis": shareBasis(p),
+			"series":              s.Telemetry.Series(p, since, now, step),
+			"totals":              totals,
+			"cache_read_share":    share,
+			"cache_share_basis":   shareBasis(p),
+			"switch_destinations": s.Telemetry.SwitchDestinations(p, since, now, step),
 		}
 	}
 	out["providers"] = providers
 	perAccount := map[string]any{}
+	accountProviders := map[string]string{}
 	for _, a := range s.Router.Accounts() {
 		t := s.Telemetry.Totals(a.Provider+"|"+a.ID, since)
 		if t.Requests > 0 {
 			perAccount[a.ID] = t
+			accountProviders[a.ID] = a.Provider
 		}
 	}
 	out["accounts"] = perAccount
+	out["account_providers"] = accountProviders
 	out["labels"] = s.Router.Labels()
 	return jsonResponse(http.StatusOK, out)
 }
@@ -458,9 +462,9 @@ func (s *Server) simulate(req pluginapi.ManagementRequest) pluginapi.ManagementR
 	if len(body.Model) > 128 {
 		return problem(http.StatusBadRequest, "invalid_model", "model is too long.")
 	}
-	valid := map[string]bool{config.StrategyResetFirst: true, config.StrategyQuotaPressure: true, config.StrategyBalanced: true, config.StrategyManualPriority: true}
+	valid := map[string]bool{config.StrategyAdaptiveDrain: true, config.StrategyResetFirst: true, config.StrategyQuotaPressure: true, config.StrategyBalanced: true, config.StrategyManualPriority: true}
 	if len(body.Strategies) == 0 {
-		body.Strategies = []string{config.StrategyResetFirst, config.StrategyQuotaPressure, config.StrategyBalanced, config.StrategyManualPriority}
+		body.Strategies = []string{config.StrategyAdaptiveDrain, config.StrategyResetFirst, config.StrategyQuotaPressure, config.StrategyBalanced, config.StrategyManualPriority}
 	}
 	for _, st := range body.Strategies {
 		if !valid[st] {

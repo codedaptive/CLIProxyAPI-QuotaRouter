@@ -1,18 +1,31 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { PageProps } from "../App";
 import { TimeChart } from "../components/Chart";
 import { Empty, ProviderMark, providerName, Seg, Skeleton } from "../components/ui";
-import { compact, pct } from "../format";
+import { switchSeries } from "../switchSeries";
+import { compact, label, pct } from "../format";
 import { usePoll } from "../hooks";
 import type { Counts, Provider, Usage } from "../types";
 
 type Range = "6h" | "24h" | "7d";
 
-export function UsagePage({ now: _now }: PageProps) {
+export function UsagePage({ overview, provider: selectedProvider, embedded = false }: PageProps & { embedded?: boolean }) {
   const [range, setRange] = useState<Range>("24h");
   const [provider, setProvider] = useState<Provider>("claude");
+  useEffect(() => {
+    if (embedded && (selectedProvider === "claude" || selectedProvider === "codex")) setProvider(selectedProvider);
+  }, [embedded, selectedProvider]);
   const q = usePoll<Usage>(`/usage?range=${range}`, 30000);
-  const u = q.data;
+  useEffect(() => {
+    const reload = () => { void q.reload(); };
+    window.addEventListener("quota-router-reload", reload);
+    return () => window.removeEventListener("quota-router-reload", reload);
+  }, [q.reload]);
+  const u = q.data && {
+    ...q.data,
+    account_providers: { ...q.data.account_providers, ...Object.fromEntries((overview?.accounts ?? []).map(a => [a.id, a.provider])) },
+    labels: { ...q.data.labels, ...Object.fromEntries((overview?.accounts ?? []).map(a => [a.id, label(a)])) },
+  };
   return (
     <>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -43,7 +56,7 @@ function ProviderUsage({ u, p }: { u: Usage; p: Provider }) {
   const vals = (k: keyof Counts) => d.series.map((x) => x[k]);
   const share = d.cache_read_share;
   const accounts = Object.entries(u.accounts)
-    .filter(([id]) => u.labels[id] !== undefined)
+    .filter(([id]) => u.labels[id] !== undefined && u.account_providers?.[id] === p)
     .map(([id, c]) => ({ id, name: u.labels[id] ?? id, c }))
     .filter((x) => x.c.requests > 0)
     .sort((a, b) => b.c.requests - a.c.requests);
@@ -77,15 +90,13 @@ function ProviderUsage({ u, p }: { u: Usage; p: Provider }) {
             { key: "new", label: "New session", color: "var(--s3)", values: vals("new_sessions") },
           ]} />
         </ChartPanel>
-        <ChartPanel title="Account switches" sub="failovers and rebinds">
-          <TimeChart title="Account switches over time" kind="bars" times={times} series={[
-            { key: "fo", label: "Failovers", color: "var(--s2)", values: vals("failovers") },
-            { key: "rb", label: "Rebinds", color: "var(--s1)", values: vals("rebinds") },
-          ]} />
+        <ChartPanel title="Account switches" sub="orange shades identify failover destinations">
+          <TimeChart title="Account switches over time by destination account" kind="bars" times={times} series={switchSeries(d, u.labels)} />
+          <p className="faint" style={{fontSize:12, marginBottom:0}}>Failover: a request tries another account. Rebind: the session's saved account changes for subsequent requests.</p>
         </ChartPanel>
       </div>
-      <section className="panel">
-        <div className="panel-head"><h2>By account</h2><span className="sub">this range</span></div>
+      <details className="panel usage-by-account">
+        <summary className="panel-head">By account <span className="sub">this range</span></summary>
         {accounts.length === 0 ? (
           <Empty title="No traffic in this range" />
         ) : (
@@ -119,7 +130,7 @@ function ProviderUsage({ u, p }: { u: Usage; p: Provider }) {
             </table>
           </div>
         )}
-      </section>
+      </details>
     </>
   );
 }

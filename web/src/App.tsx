@@ -1,4 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Embedded, embeddedRoute } from "./Embedded";
+import { connectParentSession } from "./sessionBridge";
 import { hasKey, onKeyChange, request, setKey } from "./api";
 import { IconAccounts, IconActivity, IconLogout, IconMenu, IconMoon, IconOverview, IconRefresh, IconSearch, IconSessions, IconSettings, IconSun, IconUsage, Logo } from "./components/icons";
 import { Banner, Pill, Seg } from "./components/ui";
@@ -61,6 +63,14 @@ function initialTheme(): "dark" | "light" {
 }
 
 export function App() {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const change = () => setHash(window.location.hash);
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
+  const embedded = embeddedRoute(hash);
+  useEffect(connectParentSession, []);
   const authed = useSyncExternalStore(onKeyChange, hasKey);
   const [theme, setTheme] = useState(initialTheme);
   useEffect(() => {
@@ -74,7 +84,7 @@ export function App() {
   const toggle = () => setTheme((t) => (t === "dark" ? "light" : "dark"));
   return (
     <>
-      {authed ? <Shell theme={theme} toggleTheme={toggle} /> : <Login />}
+      {authed ? embedded ? <Embedded route={embedded} /> : <Shell theme={theme} toggleTheme={toggle} /> : embedded ? <div className="embedded-content">Connecting…</div> : <Login />}
       <Toasts />
     </>
   );

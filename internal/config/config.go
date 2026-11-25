@@ -23,6 +23,7 @@ const (
 	ModeShadow = "shadow"
 	ModeActive = "active"
 
+	StrategyAdaptiveDrain  = "adaptive_drain"
 	StrategyResetFirst     = "reset_first"
 	StrategyQuotaPressure  = "quota_pressure"
 	StrategyBalanced       = "balanced"
@@ -38,6 +39,16 @@ const (
 
 // Config is the validated plugin configuration.
 type Config struct {
+	DrainTeamHeadroom float64       `yaml:"drain_team_headroom" json:"drain_team_headroom"`
+	DrainProvider     string        `yaml:"drain_provider" json:"drain_provider"`
+	DrainLookback     time.Duration `yaml:"drain_lookback" json:"-"`
+	DrainHorizon      time.Duration `yaml:"drain_horizon" json:"-"`
+	DrainSmoothing    time.Duration `yaml:"drain_smoothing" json:"-"`
+	DrainMaxWeight    float64       `yaml:"drain_max_weight" json:"drain_max_weight"`
+	DrainMinPriority  int           `yaml:"drain_min_priority" json:"drain_min_priority"`
+	DrainMaxPriority  int           `yaml:"drain_max_priority" json:"drain_max_priority"`
+	DrainMinHeadroom  float64       `yaml:"drain_min_headroom" json:"drain_min_headroom"`
+
 	MaxWeeklyReserve          MaxWeeklyReserve  `yaml:"max_weekly_reserve" json:"max_weekly_reserve"`
 	Roles                     []Role            `yaml:"roles" json:"roles"`
 	ClientRouting             ClientRouting     `yaml:"client_routing" json:"client_routing"`
@@ -70,6 +81,8 @@ type Config struct {
 // Default returns the configuration used when a key is absent.
 func Default() Config {
 	return Config{
+		DrainTeamHeadroom: 35, DrainProvider: "claude", DrainLookback: 6 * time.Hour, DrainHorizon: 24 * time.Hour,
+		DrainSmoothing: 15 * time.Minute, DrainMaxWeight: 3, DrainMinPriority: 20, DrainMaxPriority: 70, DrainMinHeadroom: 20,
 		MaxWeeklyReserve:          MaxWeeklyReserve{RemainingPercent: 10, ReleaseBefore: 24 * time.Hour},
 		ClientRouting:             defaultClientRouting(),
 		Mode:                      ModeShadow,
@@ -189,7 +202,38 @@ func (c Config) Validate() Errors {
 		add(field, "must be one of %s", strings.Join(allowed, ", "))
 	}
 	oneOf("mode", c.Mode, ModeShadow, ModeActive)
-	oneOf("strategy", c.Strategy, StrategyResetFirst, StrategyQuotaPressure, StrategyBalanced, StrategyManualPriority)
+	if math.IsNaN(c.DrainTeamHeadroom) || c.DrainTeamHeadroom < 0 || c.DrainTeamHeadroom > 50 {
+		add("drain_team_headroom", "must be between 0 and 50")
+	}
+	oneOf("drain_provider", c.DrainProvider, "claude", "codex", "all")
+	if c.DrainLookback < time.Hour || c.DrainLookback > 24*time.Hour {
+		add("drain_lookback", "must be between 1h and 24h")
+	}
+	if c.DrainHorizon < time.Hour || c.DrainHorizon > 48*time.Hour {
+		add("drain_horizon", "must be between 1h and 48h")
+	}
+	if c.DrainSmoothing < time.Minute || c.DrainSmoothing > time.Hour {
+		add("drain_smoothing", "must be between 1m and 1h")
+	}
+	if math.IsNaN(c.DrainMaxWeight) || c.DrainMaxWeight < 1 || c.DrainMaxWeight > 5 {
+		add("drain_max_weight", "must be between 1 and 5")
+	}
+	if c.DrainMinPriority < -1000 || c.DrainMaxPriority > 1000 || c.DrainMinPriority > c.DrainMaxPriority {
+		add("drain_min_priority", "priority range must be ordered and within -1000 to 1000")
+	}
+	if math.IsNaN(c.DrainMinHeadroom) || c.DrainMinHeadroom < 0 || c.DrainMinHeadroom > 50 {
+		add("drain_min_headroom", "must be between 0 and 50")
+	}
+	if c.Strategy == StrategyAdaptiveDrain && c.ClientRouting.Enabled {
+		add("client_routing", "disable client-specific routing before enabling adaptive_drain")
+	}
+	if c.Strategy == StrategyAdaptiveDrain && !c.ScheduleAcrossPriorities {
+		add("schedule_across_priorities", "must be enabled for adaptive_drain")
+	}
+	if c.Strategy == StrategyAdaptiveDrain && c.HistoryRetention < c.DrainLookback {
+		add("history_retention", "must cover drain_lookback")
+	}
+	oneOf("strategy", c.Strategy, StrategyAdaptiveDrain, StrategyResetFirst, StrategyQuotaPressure, StrategyBalanced, StrategyManualPriority)
 	oneOf("manual_priority_base", c.ManualPriorityBase, StrategyResetFirst, StrategyQuotaPressure, StrategyBalanced)
 	oneOf("affinity_scope", c.AffinityScope, ScopeModel, ScopeProvider)
 	oneOf("rebind_policy", c.RebindPolicy, RebindConservative, RebindEager, RebindNever)
@@ -290,6 +334,12 @@ func (c Config) yamlMap() map[string]any {
 		alias[k] = v
 	}
 	return map[string]any{
+		"drain_team_headroom": c.DrainTeamHeadroom,
+		"drain_provider":      c.DrainProvider,
+		"drain_lookback":      c.DrainLookback.String(), "drain_horizon": c.DrainHorizon.String(),
+		"drain_smoothing": c.DrainSmoothing.String(), "drain_max_weight": c.DrainMaxWeight,
+		"drain_min_priority": c.DrainMinPriority, "drain_max_priority": c.DrainMaxPriority,
+		"drain_min_headroom":            c.DrainMinHeadroom,
 		"mode":                          c.Mode,
 		"client_routing":                c.ClientRouting.public(),
 		"max_weekly_reserve":            c.MaxWeeklyReserve.public(),
@@ -340,8 +390,17 @@ type Field struct {
 func Schema() []Field {
 	d := Default()
 	return []Field{
+		{"drain_team_headroom", "number", nil, "0", "50", d.DrainTeamHeadroom, "Drain", "Placement headroom for Claude Team accounts in every applicable window.", "Uses provider plan metadata or client_routing.account_plans overrides, even with client routing disabled.", false},
+		{"drain_provider", "enum", []string{"claude", "codex", "all"}, "", "", d.DrainProvider, "Drain", "Provider using adaptive drain. Other providers keep reset-first routing.", "Only used by adaptive_drain.", false},
+		{"drain_lookback", "duration", nil, "1h", "24h", d.DrainLookback.String(), "Drain", "Recent quota consumption used to estimate burn, including existing sessions.", "Uses recorded observations, without extra quota checks.", false},
+		{"drain_horizon", "duration", nil, "1h", "48h", d.DrainHorizon.String(), "Drain", "Maximum time before reset in which weights may increase.", "Outside this horizon, new sessions use normal weighted round robin.", false},
+		{"drain_smoothing", "duration", nil, "1m", "1h", d.DrainSmoothing.String(), "Drain", "Time constant for gradual weight changes.", "Avoids abrupt assignment changes when burn estimates fluctuate.", false},
+		{"drain_max_weight", "number", nil, "1", "5", d.DrainMaxWeight, "Drain", "Maximum multiplier on an account's configured weight.", "Caps extra new-session traffic; affinity stays intact.", false},
+		{"drain_min_priority", "integer", nil, "-1000", "1000", d.DrainMinPriority, "Drain", "Lowest priority allowed to receive cross-tier drain traffic.", "Lower-priority reserve accounts remain last resort.", false},
+		{"drain_max_priority", "integer", nil, "-1000", "1000", d.DrainMaxPriority, "Drain", "Highest priority in the cross-tier drain pool.", "Higher-priority dedicated accounts still win while usable.", false},
+		{"drain_min_headroom", "number", nil, "0", "50", d.DrainMinHeadroom, "Drain", "Minimum percent left in every applicable window for new sessions and failovers, when alternatives exist.", "Prevents cache-rebuild cascades. Existing sessions stay; if none qualify, remaining quota is still usable.", false},
 		{"mode", "enum", []string{ModeShadow, ModeActive}, "", "", d.Mode, "Routing", "Shadow records proposed decisions without changing traffic. Active routes requests.", "Switching to active starts steering new and bound sessions immediately.", false},
-		{"strategy", "enum", []string{StrategyResetFirst, StrategyQuotaPressure, StrategyBalanced, StrategyManualPriority}, "", "", d.Strategy, "Routing", "How new sessions are ranked.", "Affects new sessions and failovers only; bound sessions stay put.", false},
+		{"strategy", "enum", []string{StrategyResetFirst, StrategyQuotaPressure, StrategyBalanced, StrategyManualPriority, StrategyAdaptiveDrain}, "", "", d.Strategy, "Routing", "How new sessions are ranked.", "Affects new sessions and failovers only; bound sessions stay put.", false},
 		{"manual_priority_base", "enum", []string{StrategyResetFirst, StrategyQuotaPressure, StrategyBalanced}, "", "", d.ManualPriorityBase, "Routing", "Ranking used after account priority when strategy is manual_priority.", "Affects new sessions and failovers only.", false},
 		{"schedule_across_priorities", "boolean", nil, "", "", d.ScheduleAcrossPriorities, "Routing", "Receive candidates from every CPA priority tier so a lower tier is used when a higher tier is exhausted.", "Higher tiers still win while usable.", false},
 		{"affinity_enabled", "boolean", nil, "", "", d.AffinityEnabled, "Affinity", "Keep each session on the account it started on.", "Turning off makes every request rank independently; bindings are kept for when it is turned back on.", false},

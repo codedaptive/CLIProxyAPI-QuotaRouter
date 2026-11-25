@@ -12,6 +12,7 @@ import (
 
 	"github.com/kpatdev/quota-router/internal/config"
 	"github.com/kpatdev/quota-router/internal/session"
+	"github.com/kpatdev/quota-router/internal/telemetry"
 )
 
 // Clock returns the current time. Tests inject a fixed clock.
@@ -22,6 +23,7 @@ type Candidate struct {
 	ID       string
 	Provider string
 	Priority int
+	Weight   float64
 	Status   string
 }
 
@@ -83,20 +85,24 @@ type PollTask struct {
 
 // Router is safe for concurrent use. All methods take one mutex; none perform I/O.
 type Router struct {
-	mu        sync.Mutex
-	now       Clock
-	jitter    func() float64
-	cfg       config.Config
-	accounts  map[string]*account
-	bindings  map[string]*Binding
-	decisions decisionLog
-	rosterOK  bool
-	rosterErr string
-	rosterAt  time.Time
-	manualAt  map[string]time.Time
-	lastModel map[string]string
-	counters  Counters
-	dirty     bool
+	telemetry   *telemetry.Recorder
+	drainStates map[string]drainState
+	drainRates  map[string]drainRate
+	drainPools  map[string]*drainPool
+	mu          sync.Mutex
+	now         Clock
+	jitter      func() float64
+	cfg         config.Config
+	accounts    map[string]*account
+	bindings    map[string]*Binding
+	decisions   decisionLog
+	rosterOK    bool
+	rosterErr   string
+	rosterAt    time.Time
+	manualAt    map[string]time.Time
+	lastModel   map[string]string
+	counters    Counters
+	dirty       bool
 }
 
 // Counters are cumulative since process start.
@@ -119,7 +125,8 @@ func New(cfg config.Config, now Clock) *Router {
 		now = time.Now
 	}
 	return &Router{
-		now:       now,
+		now:         now,
+		drainStates: map[string]drainState{}, drainRates: map[string]drainRate{}, drainPools: map[string]*drainPool{},
 		jitter:    rand.Float64,
 		cfg:       cfg,
 		accounts:  map[string]*account{},
@@ -144,6 +151,9 @@ func (r *Router) Configure(cfg config.Config) {
 	defer r.mu.Unlock()
 	wasShadow := r.cfg.Mode == config.ModeShadow
 	r.cfg = cfg
+	r.drainStates = map[string]drainState{}
+	r.drainRates = map[string]drainRate{}
+	r.drainPools = map[string]*drainPool{}
 	r.decisions.resize(cfg.ActivityRetention)
 	if wasShadow && cfg.Mode == config.ModeActive {
 		for _, b := range r.bindings {

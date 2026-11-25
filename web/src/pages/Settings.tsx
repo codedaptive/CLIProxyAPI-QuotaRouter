@@ -10,7 +10,7 @@ import type { Decision, NextUp, Provider, SchemaField, Settings } from "../types
 
 type Draft = Record<string, unknown>;
 
-const groupOrder = ["Routing", "Affinity", "Policies", "Quota", "Diagnostics", "Storage"];
+const groupOrder = ["Routing", "Drain", "Affinity", "Policies", "Quota", "Diagnostics", "Storage"];
 const enumLabels: Record<string, string> = {
   ...policyLabel,
   shadow: "Shadow (record only)",

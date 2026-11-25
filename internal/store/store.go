@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 )
 
@@ -16,6 +17,7 @@ const maxDocumentBytes = 64 << 20
 
 // Store owns one state directory.
 type Store struct {
+	mu       sync.Mutex
 	dir      string
 	lock     *os.File
 	writable bool
@@ -55,7 +57,11 @@ func Open(dir string) (*Store, error) {
 }
 
 // Writable reports whether Save persists, and why not.
-func (s *Store) Writable() (bool, string) { return s.writable, s.reason }
+func (s *Store) Writable() (bool, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.writable, s.reason
+}
 
 // Dir is the state directory.
 func (s *Store) Dir() string { return s.dir }
@@ -64,6 +70,8 @@ func (s *Store) Dir() string { return s.dir }
 // name.corrupt-<unix> and reported as Quarantined so the plugin starts clean
 // instead of failing.
 func (s *Store) Load(name string, v any) (LoadResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	path := filepath.Join(s.dir, name)
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -86,6 +94,8 @@ func (s *Store) Load(name string, v any) (LoadResult, error) {
 // Save writes v to name atomically: temp file, fsync, rename, directory fsync.
 // A crash at any point leaves either the old or the new document.
 func (s *Store) Save(name string, v any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if !s.writable {
 		return nil
 	}
@@ -119,6 +129,8 @@ func (s *Store) Save(name string, v any) error {
 
 // Close releases the lock.
 func (s *Store) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.lock != nil {
 		unlockFile(s.lock)
 		s.lock.Close()
