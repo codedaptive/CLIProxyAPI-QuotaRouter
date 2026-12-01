@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0-minillm.11
+
+- Allow the Ultra weekly reserve to target exact credential IDs with
+  `max_weekly_reserve.account_ids`; omitted/empty lists retain the existing scope.
+- Keep affinity and quota-aware weighted placement unchanged for other accounts.
+
+
 ## 1.1.0 (2026-10-20)
 
 ### Added

@@ -27,7 +27,7 @@ import (
 )
 
 // Version is the plugin release version.
-const Version = "1.1.0-minillm.10"
+const Version = "1.1.0-minillm.11"
 
 const (
 	rosterEvery    = 30 * time.Second

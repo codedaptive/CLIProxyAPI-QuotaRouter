@@ -13,11 +13,21 @@ max_weekly_reserve:
   enabled: true
   remaining_percent: 10
   release_before: 24h
+  account_ids: [claude-your-verified-ultra-account.json]
 client_routing:
   # Merge into existing client routing settings; keep caller scopes/preferences.
   account_plans:
     claude-your-verified-ultra-account.json: ultra
 ```
+
+Since `1.1.0-minillm.11`, `account_ids` optionally limits the reserve to exact
+credential IDs. Omitted or empty means all identified Ultra/Max accounts, preserving
+existing installations. A nonempty list protects only listed Ultra/Max credentials;
+other accounts remain eligible below the floor. Use the personal account's exact ID,
+not its email, because a Team credential can share that email. Re-created credentials
+must be reselected if their ID changes. The reset-horizon and last-available exceptions
+still apply to selected accounts. This does not change placement headroom, WRR weights,
+or affinity for unselected accounts.
 
 The plan override applies even when `client_routing.enabled` is false. Use the
 exact credential ID and a verified plan, never an email-only match. Claude Ultra and the older Max,

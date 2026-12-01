@@ -2,6 +2,7 @@ package router
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -14,6 +15,9 @@ import (
 func (r *Router) weeklyReserveCause(id, provider string, now time.Time) string {
 	policy := r.cfg.MaxWeeklyReserve
 	if !policy.Enabled || normalizeProvider(provider) != "claude" {
+		return ""
+	}
+	if len(policy.AccountIDs) > 0 && !slices.Contains(policy.AccountIDs, id) {
 		return ""
 	}
 	plan := r.cfg.ClientRouting.AccountPlans[id]

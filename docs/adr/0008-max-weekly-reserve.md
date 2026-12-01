@@ -36,3 +36,11 @@ accounts for a target before trying its reserved accounts, then the next target.
 Only the percentage floor is waived. Unknown/stale weekly evidence, exhaustion,
 health failures, disabled credentials, and host access restrictions still apply.
 Activity identifies the exception as `weekly_reserve_last_available`.
+
+## Amendment — December 1, 2026: optional account scope
+
+The reserve can be restricted with `max_weekly_reserve.account_ids`. Nonempty
+lists match exact credential IDs before plan/quota checks; omitted or empty lists
+retain the all-Ultra/Max behavior. Production selects only Bob's personal Ultra.
+All existing reserve release rules remain unchanged. Unselected Ultra sessions
+may continue through the last 10%; new placement headroom remains a soft preference.

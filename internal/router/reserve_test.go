@@ -289,3 +289,43 @@ func TestWeeklyReserveAlternativesRemainPreferred(t *testing.T) {
 		t.Fatalf("unknown alternative not tried: %+v", d)
 	}
 }
+
+func TestWeeklyReserveAccountScope(t *testing.T) {
+	h := reserveHarness(t)
+	h.r.cfg.ClientRouting.AccountPlans["team"] = "ultra"
+	h.r.cfg.MaxWeeklyReserve.AccountIDs = []string{"max"}
+	if !h.r.ReserveBlocked("max", "claude") || h.r.ReserveBlocked("team", "claude") {
+		t.Fatal("reserve scope not respected")
+	}
+	if d := h.pick("claude", "opus", nil, "max", "team"); d.AuthID != "team" {
+		t.Fatalf("unreserved Ultra must remain eligible below 10%%: %+v", d)
+	}
+	allowed := h.r.ReserveAllowed(PickRequest{Provider: "claude", Model: "opus", Candidates: []Candidate{{ID: "max", Provider: "claude"}, {ID: "team", Provider: "claude"}}})
+	if allowed["max"] || !allowed["team"] {
+		t.Fatalf("role scope: %+v", allowed)
+	}
+	// No weekly evidence on an unselected Ultra must not activate reserve filtering.
+	delete(h.r.accounts, "team")
+	if h.r.ReserveBlocked("team", "claude") {
+		t.Fatal("unselected account blocked for missing evidence")
+	}
+	// Exact IDs keep another account with the same email outside the scope.
+	h.r.cfg.MaxWeeklyReserve.AccountIDs = []string{"other-max"}
+	if h.r.ReserveBlocked("max", "claude") {
+		t.Fatal("scope must match exact credential ID")
+	}
+}
+
+func TestWeeklyReserveScopedAffinityStaysBelowThreshold(t *testing.T) {
+	h := reserveHarness(t)
+	h.r.cfg.MaxWeeklyReserve.AccountIDs = []string{"other-max"}
+	parent := claudeSession("scoped-parent")
+	h.poll("max", weekly(89, 48*time.Hour))
+	if d := h.pick("claude", "opus", parent, "max", "team"); d.AuthID != "max" {
+		t.Fatal(d)
+	}
+	h.poll("max", weekly(95, 48*time.Hour))
+	if d := h.pick("claude", "opus", parent, "max", "team"); d.AuthID != "max" || d.Outcome != OutcomeAffinity {
+		t.Fatalf("unreserved binding moved: %+v", d)
+	}
+}
